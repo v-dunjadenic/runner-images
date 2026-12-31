@@ -1,0 +1,67 @@
+name: Test VS2026 Experimental Instance
+
+on:
+  push:
+    branches:
+      - test/vs2026-experimental-instance
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Exp profile (${{ matrix.mode }})
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [no-reset, legacy-reset]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Run the Experimental Instance probe
+        shell: pwsh
+        env:
+          EXPECTED_IMAGE_VERSION: ${{ vars.VS2026_EXP_IMAGE_VERSION }}
+          EXP_MODE: ${{ matrix.mode }}
+          EXP_EXTENSION_PROBE: ${{ vars.VS2026_EXP_EXTENSION_PROBE }}
+        run: |
+          if ($env:EXPECTED_IMAGE_VERSION -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
+            throw 'Set the repository Actions variable VS2026_EXP_IMAGE_VERSION to the exact deployed ImageVersion containing the reset skip (for example, YYYYMMDD.N.N).'
+          }
+          ./scripts/validation/Test-VS2026ExperimentalInstance.ps1 `
+            -Mode $env:EXP_MODE `
+            -ExpectedImageVersion $env:EXPECTED_IMAGE_VERSION `
+            -ExtensionProbe $env:EXP_EXTENSION_PROBE `
+            -ReportDirectory (Join-Path $env:RUNNER_TEMP 'vs-exp-report')
+      - name: Upload probe result
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: vs-exp-${{ matrix.mode }}
+          path: ${{ runner.temp }}/vs-exp-report/result.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  compare:
+    name: Compare first use with the legacy reset
+    needs: probe
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: vs-exp-*
+          path: ${{ runner.temp }}/vs-exp-results
+      - name: Summarize probe results
+        shell: pwsh
+        run: |
+          ./scripts/validation/Test-VS2026ExperimentalInstance.ps1 `
+            -Compare `
+            -ReportDirectory (Join-Path $env:RUNNER_TEMP 'vs-exp-results')
