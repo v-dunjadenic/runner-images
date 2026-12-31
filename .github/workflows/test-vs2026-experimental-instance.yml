@@ -3,7 +3,7 @@ name: Test VS2026 Experimental Instance
 on:
   push:
     branches:
-      - test/vs2026-experimental-instance
+      - vs2026-experimental-instance
 
 permissions:
   contents: read
